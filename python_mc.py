@@ -3,28 +3,55 @@ import matplotlib.pyplot as plt
 import yfinance as yf
 from datetime import datetime, timedelta
 
-allocations = {
-    "VWCE.DE": 0.3577,
-    "VUAA.L":  0.0988,
-    "MVOL.L":  0.0846,
-    "VAGF.DE": 0.0694,
-    "WQDV.L":  0.0529,
-    "4GLD.DE": 0.0522,
-    "VHYL.L":  0.0451,
-    "EIMI.L":  0.0445,
-    "IWDP.L":  0.0418,
-    "LMT":     0.0307,
-    "JNJ":     0.0292,
-    "JPM":     0.0292,
-    "ASML":    0.0160,
-    "AAPL":    0.0160,
-    "NVDA":    0.0160,
-    "MSFT":    0.0160,
+target_allocations = {
+    # Individual equities
+    "AAPL":     0.0075,  # Apple
+    "ASML.AS":  0.0200,  # ASML
+    "BX":       0.0075,  # Blackstone
+    "ENB":      0.0075,  # Enbridge
+    "ANT":      0.0100,  # Anthropic
+    "JNJ":      0.0150,  # Johnson & Johnson
+    "JPM":      0.0100,  # JPMorgan Chase
+    "LMT":      0.0150,  # Lockheed Martin
+    "NVDA":     0.0100,  # NVIDIA
+    "XOM":      0.0075,  # ExxonMobil
+
+    # Equity ETFs
+    "VWCE.DE":  0.2800,  # Vanguard FTSE All-World
+    "VUAA.MI":  0.0700,  # Vanguard S&P 500
+    "IXUA.DE":  0.0500,  # iShares MSCI World ex-USA (EUR listing)
+    "EIMI.L":   0.0400,  # iShares Core MSCI Emerging Markets IMI
+    "WQDV.L":   0.0400,  # iShares World Quality Dividend
+    "MVOL.L":   0.0400,  # iShares World Minimum Volatility
+
+    # Fixed income
+    "VAGF.DE":  0.1200,  # Vanguard Global Aggregate Bonds EUR Hedged
+    "AHYH.DE":  0.0800,  # Amundi Global Aggregate Bonds 1-5Y EUR Hedged
+
+    # Real estate and gold
+    "IWDP.L":   0.0500,  # iShares Developed Markets Property Yield
+    "4GLD.DE":  0.0500,  # Xetra-Gold ETC
 }
+
+# Normalize invested assets to 100% (exclude 7% cash reserve)
+invested_weight_total = sum(target_allocations.values())
+
+allocations = {
+    ticker: weight / invested_weight_total
+    for ticker, weight in target_allocations.items()
+}
+
+# Allocation validation
+assert np.isclose(sum(allocations.values()), 1.0), \
+    "Invested allocations must add up to 100%"
+
+print(f"Invested allocation: {sum(allocations.values()):.2%}")
+print(f"Original portfolio allocation invested: {invested_weight_total:.2%}")
+print(f"Number of modeled assets: {len(allocations)}")
 
 num_simulations    = 10000
 time_horizon       = 5
-initial_investment = 944.34
+initial_investment = 
 risk_free_rate     = 0.03
 lookback_years     = 5
 np.random.seed(0)
@@ -77,47 +104,9 @@ vol_list    = np.array([stock_data[a]["volatility"] for a in assets])
 if abs(alloc_list.sum() - 1) > 0.001:
     raise ValueError("Allocations must add up to 1.0")
 
-mu = np.log(1 + return_list) - 0.5 * vol_list ** 2
-
-n = len(assets)
-corr = np.eye(n)
-
-stocks = {"AAPL", "NVDA", "MSFT", "LMT", "JPM", "JNJ", "ASML"}
-etfs   = {"VWCE.DE", "VUAA.L", "MVOL.L", "WQDV.L", "VHYL.L", "EIMI.L", "IWDP.L"}
-bonds  = {"VAGF.DE"}
-gold   = {"4GLD.DE"}
-
-for i, a1 in enumerate(assets):
-    for j, a2 in enumerate(assets):
-        if i == j:
-            continue
-
-        if a1 in stocks and a2 in stocks:
-            corr[i, j] = 0.45
-            continue
-
-        if a1 in etfs and a2 in etfs:
-            corr[i, j] = 0.40
-            continue
-
-        if a1 in bonds or a2 in bonds:
-            corr[i, j] = 0.15
-            continue
-
-        if a1 in gold or a2 in gold:
-            corr[i, j] = -0.05
-            continue
-        corr[i, j] = 0.20
-
-cov = np.outer(vol_list, vol_list) * corr
-
-L = np.linalg.cholesky(cov)
-
-rand_normals = np.random.normal(size=(num_simulations, time_horizon, n))
-correlated_normals = rand_normals @ L.T
-
-random_returns = np.exp(mu + correlated_normals) - 1
-
+mu             = np.log(1 + return_list) - 0.5 * vol_list ** 2
+random_returns = np.random.normal(loc=mu, scale=vol_list, size=(num_simulations, time_horizon, len(assets)))
+random_returns = np.exp(random_returns) - 1
 
 portfolio_returns = np.sum(random_returns * alloc_list, axis=2)
 portfolio_values  = initial_investment * np.cumprod(1 + portfolio_returns, axis=1)
